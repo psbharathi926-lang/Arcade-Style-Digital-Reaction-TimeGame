@@ -1,0 +1,301 @@
+#include <LiquidCrystal.h>
+
+// LCD: RS, E, D4, D5, D6, D7
+LiquidCrystal lcd(7, 8, 11, 12, 13, A0);
+
+// Push button pins
+const int redButton = 2;
+const int greenButton = 3;
+const int blueButton = 4;
+const int startButton = 5;
+
+// RGB LED pins (Common Cathode)
+const int redLED = 6;
+const int greenLED = 9;
+const int blueLED = 10;
+
+// Game variables
+int totalScore = 0;
+int totalRounds = 5;
+
+// Turn OFF RGB LED
+void ledOff() {
+  analogWrite(redLED, 0);
+  analogWrite(greenLED, 0);
+  analogWrite(blueLED, 0);
+}
+
+// Set RGB LED colour
+void setLED(int r, int g, int b) {
+  analogWrite(redLED, r);
+  analogWrite(greenLED, g);
+  analogWrite(blueLED, b);
+}
+
+// Read a button with debounce
+// Returns 0 = Red, 1 = Green, 2 = Blue
+// Returns -1 if no button is pressed
+int readButton(unsigned long &pressTime) {
+
+  int pins[] = {redButton, greenButton, blueButton};
+
+  for (int i = 0; i < 3; i++) {
+
+    if (digitalRead(pins[i]) == LOW) {
+
+      delay(25);
+
+      if (digitalRead(pins[i]) == LOW) {
+
+        pressTime = millis();
+
+        // Wait for button release
+        while (digitalRead(pins[i]) == LOW) {
+          delay(1);
+        }
+
+        delay(20);
+
+        return i;
+      }
+    }
+  }
+
+  return -1;
+}
+
+// Start button with debounce
+bool startPressed() {
+
+  if (digitalRead(startButton) == LOW) {
+
+    delay(25);
+
+    if (digitalRead(startButton) == LOW) {
+
+      while (digitalRead(startButton) == LOW) {
+        delay(1);
+      }
+
+      delay(20);
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// Select LED according to target
+void showTarget(int target) {
+
+  if (target == 0) {
+    setLED(255, 0, 0);
+    lcd.print("PRESS RED!");
+  }
+  else if (target == 1) {
+    setLED(0, 255, 0);
+    lcd.print("PRESS GREEN!");
+  }
+  else {
+    setLED(0, 0, 255);
+    lcd.print("PRESS BLUE!");
+  }
+}
+
+// Play one round
+void playRound(int roundNumber) {
+
+  lcd.clear();
+  lcd.print("ROUND ");
+  lcd.print(roundNumber);
+  lcd.print("/5");
+
+  delay(1000);
+
+  bool signalStarted = false;
+
+  // Repeat waiting period if player presses early
+  while (!signalStarted) {
+
+    lcd.clear();
+    lcd.print("Get Ready!");
+
+    setLED(0, 0, 255);
+
+    unsigned long waitTime = random(1500, 4501);
+    unsigned long waitStart = millis();
+
+    bool earlyPress = false;
+
+    while (millis() - waitStart < waitTime) {
+
+      unsigned long dummyTime;
+
+      if (readButton(dummyTime) != -1) {
+
+        earlyPress = true;
+        break;
+      }
+    }
+
+    if (earlyPress) {
+
+      lcd.clear();
+      lcd.print("TOO EARLY!");
+      lcd.setCursor(0, 1);
+      lcd.print("Wait for signal");
+
+      setLED(255, 0, 0);
+
+      delay(1200);
+
+    }
+    else {
+      signalStarted = true;
+    }
+  }
+
+  // Randomly select reaction colour
+  int target = random(0, 3);
+
+  lcd.clear();
+  showTarget(target);
+
+  lcd.setCursor(0, 1);
+  lcd.print("React Now!");
+
+  // Record reaction start time
+  unsigned long startTime = millis();
+  unsigned long pressTime = 0;
+
+  int pressed = -1;
+
+  // Wait for the correct button
+  while (pressed != target) {
+
+    int button = readButton(pressTime);
+
+    if (button != -1) {
+
+      if (button == target) {
+        pressed = button;
+      }
+      else {
+
+        lcd.clear();
+        lcd.print("Wrong Button!");
+
+        lcd.setCursor(0, 1);
+        lcd.print("Try Again");
+
+        delay(600);
+
+        lcd.clear();
+        showTarget(target);
+
+        lcd.setCursor(0, 1);
+        lcd.print("React Now!");
+      }
+    }
+  }
+
+  // Calculate reaction time
+  unsigned long reactionTime = pressTime - startTime;
+
+  // Calculate score
+  int score = 1000 - reactionTime;
+
+  if (score < 0) {
+    score = 0;
+  }
+
+  totalScore += score;
+
+  // Display result
+  lcd.clear();
+  lcd.print("Time:");
+  lcd.print(reactionTime);
+  lcd.print(" ms");
+
+  lcd.setCursor(0, 1);
+  lcd.print("Score:");
+  lcd.print(score);
+
+  // Performance indication
+  if (reactionTime <= 250) {
+    setLED(0, 255, 0);
+  }
+  else if (reactionTime <= 500) {
+    setLED(0, 0, 255);
+  }
+  else {
+    setLED(255, 0, 0);
+  }
+
+  delay(2000);
+
+  ledOff();
+}
+
+// Setup
+void setup() {
+
+  // Configure buttons
+  pinMode(redButton, INPUT_PULLUP);
+  pinMode(greenButton, INPUT_PULLUP);
+  pinMode(blueButton, INPUT_PULLUP);
+  pinMode(startButton, INPUT_PULLUP);
+
+  // Configure RGB LED
+  pinMode(redLED, OUTPUT);
+  pinMode(greenLED, OUTPUT);
+  pinMode(blueLED, OUTPUT);
+
+  // Initialize LCD
+  lcd.begin(16, 2);
+
+  // Random number initialization
+  randomSeed(analogRead(A1));
+
+  ledOff();
+
+  lcd.setCursor(0, 0);
+  lcd.print("REACTION GAME");
+
+  lcd.setCursor(0, 1);
+  lcd.print("Press START");
+}
+
+// Main loop
+void loop() {
+
+  if (startPressed()) {
+
+    totalScore = 0;
+
+    // Play five rounds
+    for (int i = 1; i <= totalRounds; i++) {
+
+      playRound(i);
+    }
+
+    // Display final score
+    ledOff();
+
+    lcd.clear();
+    lcd.print("GAME OVER!");
+
+    lcd.setCursor(0, 1);
+    lcd.print("Total:");
+    lcd.print(totalScore);
+
+    delay(3000);
+
+    // Restart message
+    lcd.clear();
+    lcd.print("Press START");
+
+    lcd.setCursor(0, 1);
+    lcd.print("To Play Again");
+  }
+}
